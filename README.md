@@ -116,6 +116,7 @@ Override per project with `mise.toml` or `.tool-versions` in the project root.
 - `fzf-src-hub` (Ctrl+]): Fuzzy find and open repository in browser with gh
 - `fzf-select-history` (Ctrl+Space): Fuzzy search command history
 - `fzf-gwq` (Ctrl+\): Fuzzy find and navigate to git worktrees managed by gwq
+- `fzf-claude-session` (Ctrl+O): Fuzzy find Claude Code sessions across all repositories; jump to the WezTerm pane if the session is open (marked ●), otherwise cd into its directory and resume it
 - `fvim`: Fuzzy find and open git-tracked files in Neovim
 - `ide`: Split tmux window into 3-pane layout (requires tmux)
 
