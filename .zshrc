@@ -190,6 +190,36 @@ zle -N fzf-gwq
 bindkey '^\' fzf-gwq
 
 
+# fzf + Claude Code session (過去セッションを選んで、そのディレクトリで再開)
+function fzf-claude-session() {
+  local f cwd title list selected
+  zmodload -F zsh/stat b:zstat
+  zmodload zsh/datetime
+
+  # 新しい順。表示列: 日時 リポジトリ タイトル / 隠し列: cwd セッションID ファイル
+  for f in ~/.claude/projects/*/*.jsonl(N.om); do
+    cwd=$(grep -m1 -o '"cwd":"[^"]*"' "$f" | cut -d'"' -f4)
+    [[ -d "$cwd" ]] || continue
+    title=$(rg -F '"type":"ai-title"' "$f" | tail -1 | jq -r '.aiTitle')
+    [[ -z "$title" ]] && title=$(rg -F '"type":"last-prompt"' "$f" | tail -1 | jq -r '.lastPrompt' | head -1)
+    [[ -z "$title" ]] && continue
+    list+="$(strftime '%m/%d %H:%M' $(zstat +mtime "$f"))  ${cwd:t}  ${title}"$'\t'"${cwd}"$'\t'"${f:t:r}"$'\t'"${f}"$'\n'
+  done
+  [[ -z "$list" ]] && return 0
+
+  selected=$(print -rn -- "$list" | fzf --query "$LBUFFER" --with-nth=1 --delimiter='\t' \
+    --preview "jq -r 'select(.type==\"user\" and (.message.content|type)==\"string\" and (.isMeta|not)) | \"> \" + .message.content' {4} | grep -v '^> <'" \
+    --preview-window=down:50%:wrap)
+  [[ -n "$selected" ]] && {
+    BUFFER="cd ${(q)$(echo "$selected" | cut -f2)} && claude --resume $(echo "$selected" | cut -f3)"
+    zle accept-line
+  }
+  zle clear-screen
+}
+zle -N fzf-claude-session
+bindkey '^o' fzf-claude-session
+
+
 [ -f ~/.fzf.zsh ] && source ~/.fzf.zsh
 export FZF_DEFAULT_COMMAND='rg --files --hidden --glob "!.git"'
 export FZF_DEFAULT_OPTS='--height 40% --reverse --border'
