@@ -190,31 +190,51 @@ zle -N fzf-gwq
 bindkey '^\' fzf-gwq
 
 
-# fzf + Claude Code session (過去セッションを選んで、そのディレクトリで再開)
+# fzf + Claude Code session
+# 開いているセッション(●)はそのWezTermペインへ移動、閉じたセッションはそのディレクトリで再開
 function fzf-claude-session() {
-  local f cwd title list selected
+  local f j cwd title list selected pid sid tty pane panes mark
+  local -A pane_of
   zmodload -F zsh/stat b:zstat
   zmodload zsh/datetime
 
-  # 新しい順。表示列: 日時 リポジトリ タイトル / 隠し列: cwd セッションID ファイル
+  # 起動中のセッション: ~/.claude/sessions/<pid>.json の pid → tty → WezTerm のペイン
+  panes=$(wezterm cli list --format json 2>/dev/null)
+  for j in ~/.claude/sessions/*.json(N); do
+    read pid sid <<< "$(jq -r '"\(.pid) \(.sessionId)"' "$j")"
+    tty=${$(ps -o tty= -p "$pid" 2>/dev/null)// /}
+    [[ -z "$tty" ]] && continue
+    pane=$(jq -r --arg t "/dev/$tty" '.[] | select(.tty_name == $t) | .pane_id' <<< "$panes" 2>/dev/null)
+    [[ -n "$pane" ]] && pane_of[$sid]=$pane
+  done
+
+  # 新しい順。表示列: 印 日時 リポジトリ タイトル / 隠し列: cwd セッションID ファイル ペインID
   for f in ~/.claude/projects/*/*.jsonl(N.om); do
     cwd=$(grep -m1 -o '"cwd":"[^"]*"' "$f" | cut -d'"' -f4)
     [[ -d "$cwd" ]] || continue
     title=$(rg -F '"type":"ai-title"' "$f" | tail -1 | jq -r '.aiTitle')
     [[ -z "$title" ]] && title=$(rg -F '"type":"last-prompt"' "$f" | tail -1 | jq -r '.lastPrompt' | head -1)
     [[ -z "$title" ]] && continue
-    list+="$(strftime '%m/%d %H:%M' $(zstat +mtime "$f"))  ${cwd:t}  ${title}"$'\t'"${cwd}"$'\t'"${f:t:r}"$'\t'"${f}"$'\n'
+    pane=${pane_of[${f:t:r}]}
+    [[ -n "$pane" ]] && mark="●" || mark=" "
+    list+="${mark} $(strftime '%m/%d %H:%M' $(zstat +mtime "$f"))  ${cwd:t}  ${title}"$'\t'"${cwd}"$'\t'"${f:t:r}"$'\t'"${f}"$'\t'"${pane}"$'\n'
   done
   [[ -z "$list" ]] && return 0
 
   selected=$(print -rn -- "$list" | fzf --query "$LBUFFER" --with-nth=1 --delimiter='\t' \
     --preview "jq -r 'select(.type==\"user\" and (.message.content|type)==\"string\" and (.isMeta|not)) | \"> \" + .message.content' {4} | grep -v '^> <'" \
     --preview-window=down:50%:wrap)
-  [[ -n "$selected" ]] && {
+  [[ -z "$selected" ]] && { zle reset-prompt; return 0 }
+
+  pane=$(echo "$selected" | cut -f5)
+  if [[ -n "$pane" ]]; then
+    wezterm cli activate-pane --pane-id "$pane"
+    zle reset-prompt
+  else
     BUFFER="cd ${(q)$(echo "$selected" | cut -f2)} && claude --resume $(echo "$selected" | cut -f3)"
     zle accept-line
-  }
-  zle clear-screen
+    zle clear-screen
+  fi
 }
 zle -N fzf-claude-session
 bindkey '^o' fzf-claude-session
