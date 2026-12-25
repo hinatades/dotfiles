@@ -29,7 +29,7 @@ in
     reattach-to-user-namespace
     ripgrep
     ruff
-    silver-searcher
+    silver-searcher-ng
     sops
     starship
     tmux
